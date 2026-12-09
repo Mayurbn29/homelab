@@ -22,7 +22,7 @@ The goal: stand up a Talos Kubernetes cluster on Proxmox, then move every app cu
 
 ### Phase 1 — Talos cluster via Terraform + GitHub Actions
 
-- [ ] Step 0: branch `phase-1/talos-cluster`, commit current work, scaffold `journal/`, write `/journal` skill
+- [x] Step 0: branch `phase-1/talos-cluster`, commit current work, scaffold `journal/`, write `/journal` skill
 - [ ] A1: OIDC in workflow (`permissions: id-token: write`, `ARM_USE_OIDC=true`) + `use_oidc = true` in root `terragrunt.hcl` backend
 - [ ] A2: bump `talos_version` / `kubernetes_version` in `terraform/config/homelab.yaml` to current stable; fill `schematic_id`
 - [ ] A3: allow `talos-cluster` via CI (kubeconfig stays in Azure state; fetch locally with `terragrunt output -raw kubeconfig`)
@@ -57,7 +57,7 @@ Not migrating: Proxmox, Cockpit fileserver (host-level), Kasm (poor k8s fit), Ja
 
 ### Skills (`.claude/skills/<name>/SKILL.md`)
 
-- `/journal` — *planned (Step 0).* Writes the session's journal entry and updates `SERIES.md`; does not commit.
+- `/journal` — *available.* Writes the session's journal entry and updates `SERIES.md`; does not commit.
 - `/new-chart <app>` — *planned (Phase 2, after `common` exists).* Researches the app (upstream docs, image, ports, config path, UID/GID, kubesearch), scaffolds `helm/charts/apps/<app>` on `common` with `values.yaml` + `values.schema.json`, runs `helm lint`/`helm template`/`ct`, generates README via helm-docs. Ends by telling the user what to enter in the Argo UI (repo, path, values file, namespace) — it does not create the Argo app.
 - `/blog-outline <post>` — *optional, later.* Turns a post's journal entries into a section outline with links to the tagged code.
 
