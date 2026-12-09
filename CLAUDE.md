@@ -58,8 +58,8 @@ Not migrating: Proxmox, Cockpit fileserver (host-level), Kasm (poor k8s fit), Ja
 ### Skills (`.claude/skills/<name>/SKILL.md`)
 
 - `/journal` — *available.* Writes the session's journal entry and updates `SERIES.md`; does not commit.
-- `/new-chart <app>` — *planned (Phase 2, after `common` exists).* Researches the app (upstream docs, image, ports, config path, UID/GID, kubesearch), scaffolds `helm/charts/apps/<app>` on `common` with `values.yaml` + `values.schema.json`, runs `helm lint`/`helm template`/`ct`, generates README via helm-docs. Ends by telling the user what to enter in the Argo UI (repo, path, values file, namespace) — it does not create the Argo app.
-- `/blog-outline <post>` — *optional, later.* Turns a post's journal entries into a section outline with links to the tagged code.
+- `/new-chart <app>` — *written, usable from Phase 2.* Refuses to run until `helm/charts/library/common` exists; reads the library's real values interface (and `apps/homepage` as the reference consumer) rather than hardcoding one. Researches the app (upstream docs, image, ports, config path, UID/GID, kubesearch), scaffolds `helm/charts/apps/<app>` on `common` with `values.yaml` + `values.schema.json`, runs `helm lint`/`helm template`/`ct`, generates README via helm-docs. Ends by telling the user what to enter in the Argo UI (repo, path, values file, namespace) — it does not create the Argo app.
+- `/blog-outline <post>` — *available.* Turns a post's journal entries into a bullet outline at `journal/outlines/<NN>-<slug>.md`, with links to the code at the post's git tag, a fact-check list, and a "dropped from the journal" list so nothing silently disappears.
 
 ## Commands
 
