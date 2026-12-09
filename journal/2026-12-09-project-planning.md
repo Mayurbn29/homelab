@@ -56,3 +56,51 @@ Agree on the overall plan: what the project is, how it's phased, which tools, an
 - Why Bitnami-style per-app charts and not one generic chart. Also, Broadcom moving Bitnami behind a paid tier in 2025 (from memory, verify before writing) is a timely hook.
 - "Why OIDC when a client secret works": short and useful.
 - Choosing Argo with UI-created apps over full app-of-apps GitOps: an honest trade-off post, since most homelab guides push the opposite.
+
+## Update 14:11
+
+### What was done
+
+- Added two more skills alongside `/journal`:
+  - `/blog-outline <post>`: turns a post's journal entries into a bullet outline at `journal/outlines/<NN>-<slug>.md`, with code links at the post's git tag, a fact-check list and a "dropped from the journal" list.
+  - `/new-chart <app>`: written now but only usable in Phase 2. It refuses to run until `helm/charts/library/common` exists.
+- Confirmed the skills are tracked in Git (`.claude/skills/` isn't ignored), so any clone of the branch gets them.
+- Pushed `phase-1/talos-cluster` to GitHub, after fixing the git login (below).
+- Restructured the "Project plan & status" section of `CLAUDE.md` into status tables (decisions, Phase 1 steps with owner and status, Phase 2 steps, where we are). Added a "journal habit" rule: Claude offers `/journal` at the end of a session or after a step or notable fix.
+- Commits on the branch: `1b5d8c3` (existing work), `e9f31da` (journal + `/journal`), `993aaac` (`/blog-outline` + `/new-chart`), `9cd6c7a` (CLAUDE.md tables).
+
+### Commands
+
+```bash
+git push -u origin phase-1/talos-cluster
+# fatal: could not read Username for 'https://github.com': Device not configured
+
+brew install gh
+gh auth login        # GitHub.com → HTTPS → authenticate Git → browser
+
+gh auth status
+git push -u origin phase-1/talos-cluster
+# Everything up-to-date
+# branch 'phase-1/talos-cluster' set up to track 'origin/phase-1/talos-cluster'.
+```
+
+### Errors and fixes
+
+- **`fatal: could not read Username for 'https://github.com': Device not configured`** on the first push.
+  Cause: the HTTPS remote had no stored GitHub credentials, and Claude Code's shell can't show an interactive login prompt. `gh` wasn't installed either.
+  Fix: installed the GitHub CLI and ran `gh auth login`, which also sets up git's credential helper. The next push reported "Everything up-to-date", so the branch had apparently already been pushed during the login step. Verified with `git rev-parse HEAD origin/phase-1/talos-cluster`: both `993aaac`.
+
+### Decisions and why
+
+- **Write `/new-chart` now, with a guard,** instead of waiting for Phase 2. It has to match the `common` chart's values interface, which doesn't exist yet. So the skill reads the library's real `values.yaml` and uses `apps/homepage` as the reference, instead of hardcoding a structure that would need rewriting later.
+- **Skills don't run automatically.** They run when invoked (`/journal`) or when a request matches a skill's description. Rejected: a Claude Code hook to trigger journalling, because hooks fire on fixed events (every reply, session end), not "this session was worth writing up". That means noisy reminders or empty entries. Went with a CLAUDE.md instruction for Claude to *offer* `/journal` at natural stopping points.
+- **The CLAUDE.md tables are the only status tracker.** Extra specifics (OIDC flags, Tailscale ports, paths) sit under the tables as "details", without their own checkboxes, so there's only one list to keep in sync.
+- **GitHub CLI over SSH remote:** `gh` also helps later with PRs and checking workflow runs.
+
+### Open questions
+
+- Open a PR now so `main` gets the plan and skills? A session started on `main` sees none of it until merged.
+
+### Blog-worthy
+
+- Small but real: "Using Claude Code skills to keep a build journal for a blog series". Covers how the journal → outline → post flow works and why it's not fully automated. Could be a sidebar in post #0 rather than its own post.
