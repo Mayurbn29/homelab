@@ -8,58 +8,99 @@ Personal homelab infrastructure-as-code and configuration for a single Proxmox h
 
 ## Project plan & status
 
-**Keep this section current.** When a step below is completed, a decision is made, or a skill is added, update the checkbox/text here in the same change — this is the hand-off point between sessions.
+**Keep this section current.** The tables below are the single source of truth for status. When a step is completed, a decision is made, or a skill is added, update them in the same change. This is the hand-off point between sessions.
 
-The goal: stand up a Talos Kubernetes cluster on Proxmox, then move every app currently self-hosted on the server onto it using self-authored Helm charts — while blogging the whole process in parallel (style reference: https://www.jonashietala.se/blog/2026/05/22/talos_linux_on_proxmox_with_terraform/).
+**Journal habit:** when the user signals the end of a working session ("done for today", "wrapping up", "that's it"), or right after a Phase step is completed or a notable error is fixed, offer to run `/journal` before moving on. Context is lost when the session ends, so the entry must be written before that.
 
-### Decisions (don't re-litigate)
+### The goal
 
-- **Cluster OS:** Talos Linux on Proxmox VMs — not kubeadm/k3s/RKE2.
-- **GitOps:** Argo CD — not Flux. Apps are created **by hand in the Argo UI** (user's choice), each pointing at a Helm chart — no app-of-apps, no `ApplicationSet`, no hand-written `Application` YAML. Charts and values files still live in this repo (`helm/charts/apps/<app>`, `helm/values/<app>.yaml`) and the UI-created apps reference them by path, so chart/values changes are still Git-driven; only the list of apps lives in the cluster. Terraform installs Argo CD itself and nothing more.
-- **Charts:** Bitnami-style — a `common` Helm 3 library chart (`type: library`) plus one thin chart per app carrying opinionated defaults (image, ports, paths, probes). Not a single generic chart. Reference model: `bjw-s-labs/helm-charts` (`charts/library/common`); `k8s-at-home/library-charts` is archived (2022). kubesearch.dev (indexes Flux HelmReleases and Argo Applications) is the source for real-world values per app.
-- **CI auth to Azure:** OIDC federated credential (`repo:Mayurbn29/homelab:environment:homelab`), no `ARM_CLIENT_SECRET`.
-- **Secrets in-cluster:** External Secrets backed by Azure Key Vault (preferred) or Sealed Secrets — SOPS needs a plugin under Argo.
+Stand up a **Talos Kubernetes cluster** on the Proxmox host and move the self-hosted apps onto it with **self-authored Bitnami-style Helm charts**, deployed through **Argo CD**, while blogging the whole build in parallel (style reference: https://www.jonashietala.se/blog/2026/05/22/talos_linux_on_proxmox_with_terraform/).
 
-### Phase 1 — Talos cluster via Terraform + GitHub Actions
+### Decisions made (don't re-litigate)
 
-- [x] Step 0: branch `phase-1/talos-cluster`, commit current work, scaffold `journal/`, write `/journal` skill
-- [ ] A1: OIDC in workflow (`permissions: id-token: write`, `ARM_USE_OIDC=true`) + `use_oidc = true` in root `terragrunt.hcl` backend
-- [ ] A2: bump `talos_version` / `kubernetes_version` in `terraform/config/homelab.yaml` to current stable; fill `schematic_id`
-- [ ] A3: allow `talos-cluster` via CI (kubeconfig stays in Azure state; fetch locally with `terragrunt output -raw kubeconfig`)
-- [ ] A4: new `terraform/resources/argocd-bootstrap` stack (`dependency` on talos-cluster outputs → `helm_release` Argo CD only), plus workflow option
-- [ ] A5: bootstrap runbook for the manual prerequisites in `terraform/README.md`
-- [ ] B1 (manual): Azure RG / storage account / container, app registration + federated credential, *Storage Blob Data Contributor*
-- [ ] B2 (manual): Proxmox `terraform@pve` user/role/API token + SSH user for `bpg/proxmox` disk imports
-- [ ] B3 (manual): Tailscale subnet router on the Proxmox host advertising `192.168.1.0/24`; ACL so `tag:ci` reaches 8006/22/50000/6443; OAuth client
-- [ ] B4 (manual): Talos Factory schematic (`qemu-guest-agent`; `iscsi-tools` + `util-linux-tools` if Longhorn is wanted later)
-- [ ] B5 (manual): GitHub `homelab` environment + required reviewers + secrets
-- [ ] C1–C3: CI plan → apply `talos-cluster` (`talosctl health`, `kubectl get nodes`) → apply `argocd-bootstrap` (Argo UI reachable, repo connected)
+| Area | Decision |
+|---|---|
+| Cluster OS | Talos Linux on Proxmox VMs |
+| Provisioning | Terraform + Terragrunt, state in Azure Blob |
+| CI | GitHub Actions, run manually, reaching the home network through Tailscale, logging in to Azure with **OIDC** |
+| GitOps | **Argo CD**. The user creates each app by hand in the UI, pointing at a chart and values file in this repo. Terraform installs only Argo itself |
+| Charts | A `common` library chart plus one thin chart per app (Bitnami-style), modelled on `bjw-s-labs` |
+| Secrets in-cluster | External Secrets backed by Azure Key Vault |
+| Blog | Raw `journal/` entries → `SERIES.md` outline → git tag per post. The user writes the posts |
 
-Open: CNI choice (Flannel default vs Cilium — decide before first apply, it lives in machine config).
+Decision details:
+- **GitOps:** not Flux. No app-of-apps, no `ApplicationSet`, no hand-written `Application` YAML. UI-created apps reference `helm/charts/apps/<app>` and `helm/values/<app>.yaml` by path, so chart/values changes are still Git-driven; only the list of apps lives in the cluster.
+- **Charts:** `common` is a Helm 3 library chart (`type: library`); per-app charts carry opinionated defaults (image, ports, paths, probes). Not a single generic chart. Reference: `bjw-s-labs/helm-charts` (`charts/library/common`); `k8s-at-home/library-charts` is archived (2022). kubesearch.dev (indexes Flux HelmReleases and Argo Applications) is the source for real-world values per app.
+- **OIDC:** federated credential for `repo:Mayurbn29/homelab:environment:homelab`, no `ARM_CLIENT_SECRET`.
+- **Secrets:** Sealed Secrets is the fallback; SOPS needs a plugin under Argo.
 
-### Phase 2 — Charts + apps on the cluster
+### Phase 1: Talos cluster through Terraform and CI
 
-- [ ] Platform layer (upstream charts via `helm/values/`): storage (NFS CSI and/or Longhorn), ingress/Gateway API, cert-manager, External Secrets
-- [ ] Turn `helm/charts/_template` into `helm/charts/library/common`; rebuild `homepage` as its first consumer under `helm/charts/apps/`
-- [ ] Chart tooling: chart-testing (`ct`), helm-docs, Renovate, publish to GHCR (OCI); semver the library
-- [ ] App charts, easiest first: Sonarr, Radarr, Readarr, Bazarr, Prowlarr, Jellyseerr, qBittorrent, Calibre-Web → Jellyfin (GPU) → Vaultwarden, Nextcloud (data migration last)
-- [ ] Cut over each app from the old host; later split `helm/charts/` into its own public repo
+| Step | What | Who | Status |
+|---|---|---|---|
+| 0 | Branch, commit, journal scaffold, skills | Claude | ✅ done and pushed |
+| A1 | OIDC in the workflow and Terraform backend | Claude | ⬜ next |
+| A2 | Bump Talos/k8s versions, add the schematic ID slot | Claude | ⬜ |
+| A3 | Allow `talos-cluster` through CI | Claude | ⬜ |
+| A4 | `argocd-bootstrap` stack (installs Argo CD only) | Claude | ⬜ |
+| A5 | Setup runbook in `terraform/README.md` | Claude | ⬜ |
+| B1 | Azure: storage, app registration, OIDC federated credential, role | user | ⬜ |
+| B2 | Proxmox: `terraform@pve` user, API token, SSH user | user | ⬜ |
+| B3 | Tailscale: subnet router for `192.168.1.0/24`, ACL for `tag:ci`, OAuth client | user | ⬜ |
+| B4 | Talos Factory schematic | user | ⬜ |
+| B5 | GitHub `homelab` environment and secrets | user | ⬜ |
+| C1–C3 | CI plan, apply cluster, verify, apply Argo CD | together | ⬜ |
 
-Not migrating: Proxmox, Cockpit fileserver (host-level), Kasm (poor k8s fit), Jackett (redundant with Prowlarr). Grafana/InfluxDB/Nextcloud use upstream charts.
+The A and B tracks don't depend on each other, so the user can work through B while Claude does A. **Still to decide before the first apply:** the CNI (Flannel or Cilium), and whether Longhorn will be wanted, since that changes the Talos schematic.
 
-### Blog workflow (runs alongside both phases)
+Step details:
+- **A1:** `permissions: id-token: write` and `ARM_USE_OIDC=true` in the workflow (drop `ARM_CLIENT_SECRET`); `use_oidc = true` in the root `terragrunt.hcl` backend. Local runs keep using `az login`.
+- **A2:** `talos_version` / `kubernetes_version` in `terraform/config/homelab.yaml` are 1.9.1 / 1.32.0, so bump to current stable; `schematic_id` comes from B4.
+- **A3:** kubeconfig stays in Azure state; fetch locally with `terragrunt output -raw kubeconfig`. Update the CI note under "Commands" when done.
+- **A4:** new `terraform/resources/argocd-bootstrap` stack: `dependency` on talos-cluster outputs → `helm_release` for Argo CD only, plus a workflow option.
+- **B1:** RG / storage account / container, app registration + federated credential, *Storage Blob Data Contributor* on the storage account.
+- **B2:** the SSH user is needed by `bpg/proxmox` for disk imports.
+- **B3:** the ACL must let `tag:ci` reach 8006/22 (Proxmox) **and** 50000 (Talos API) / 6443 (k8s API), or the talos provider times out from CI.
+- **B4:** `qemu-guest-agent`; add `iscsi-tools` + `util-linux-tools` if Longhorn is wanted.
+- **B5:** add required reviewers to the environment.
+- **C1–C3:** verify with `talosctl health` and `kubectl get nodes`; after Argo, the UI should be reachable with the repo connected.
 
-- `journal/YYYY-MM-DD-<slug>.md` — raw, append-only session notes: goal, what was done, exact commands, errors + fixes, decisions + why, open questions, blog-worthy highlights. Screenshots in `journal/assets/`.
-- `journal/SERIES.md` — planned post list mapped to journal entries, with status.
-- Git tag per post (`blog/NN-slug`) at the milestone it describes, so posts link to the code as it was.
-- Posts are written by the user; Claude captures journal entries, outlines, and fact-checks — it doesn't ghost-write posts.
-- Blog hosting platform: undecided.
+### Phase 2: Charts and apps
+
+1. Platform layer from upstream charts: storage, ingress/Gateway API, cert-manager, External Secrets.
+2. Turn `_template` into the `common` library and rebuild `homepage` on it.
+3. Chart tooling: chart-testing, helm-docs, Renovate, publishing to GHCR.
+4. App charts, easiest first: the *arr stack, qBittorrent and Calibre-Web, then Jellyfin (GPU), then Vaultwarden and Nextcloud.
+5. Cut each app over from the old host, then split the charts into their own public repo.
+
+**Not migrating:** Proxmox, Cockpit, Kasm and Jackett. Grafana, InfluxDB and Nextcloud use upstream charts.
+
+Details: the library goes to `helm/charts/library/common`, app charts to `helm/charts/apps/<app>`, homelab-specific overrides to `helm/values/<app>.yaml`. *arr stack = Sonarr, Radarr, Readarr, Bazarr, Prowlarr, Jellyseerr. Storage = NFS CSI and/or Longhorn. Semver the library from day one.
+
+### Blog, alongside both phases
+
+- **`/journal`:** run at the end of each session to capture commands, errors, fixes and decisions.
+- **`/blog-outline <n>`:** turns a post's journal entries into an outline for the user to write from.
+- **`/new-chart <app>`:** Phase 2 only. Scaffolds a chart and says what to enter in the Argo UI.
+- **Post status:** 11 posts planned in `journal/SERIES.md`. #0 (why and the plan) has its first journal entry and nothing written yet.
+
+Details: journal entries are `journal/YYYY-MM-DD-<slug>.md` (raw, append-only), screenshots in `journal/assets/`, git tag `blog/NN-slug` per post. Claude captures entries, outlines and fact-checks; it doesn't ghost-write posts.
+
+### Where we are right now
+
+- **Done:** all of the planning, plus Step 0. Everything is committed on `phase-1/talos-cluster` and pushed to GitHub.
+- **Not done:** no infrastructure exists yet, and nothing has been planned or applied against Proxmox.
+- **Open:** blog hosting platform, CNI, Longhorn, and whether to open a PR so `main` gets the plan and skills.
+
+**Next:** Claude starts A1–A3 and gives the user the B1 Azure commands so they can work in parallel.
 
 ### Skills (`.claude/skills/<name>/SKILL.md`)
 
-- `/journal` — *available.* Writes the session's journal entry and updates `SERIES.md`; does not commit.
-- `/new-chart <app>` — *written, usable from Phase 2.* Refuses to run until `helm/charts/library/common` exists; reads the library's real values interface (and `apps/homepage` as the reference consumer) rather than hardcoding one. Researches the app (upstream docs, image, ports, config path, UID/GID, kubesearch), scaffolds `helm/charts/apps/<app>` on `common` with `values.yaml` + `values.schema.json`, runs `helm lint`/`helm template`/`ct`, generates README via helm-docs. Ends by telling the user what to enter in the Argo UI (repo, path, values file, namespace) — it does not create the Argo app.
-- `/blog-outline <post>` — *available.* Turns a post's journal entries into a bullet outline at `journal/outlines/<NN>-<slug>.md`, with links to the code at the post's git tag, a fact-check list, and a "dropped from the journal" list so nothing silently disappears.
+Skills don't run on their own: the user invokes them (`/journal`), or Claude invokes one when a request matches its description.
+
+- `/journal`: *available.* Writes the session's journal entry and updates `SERIES.md`; does not commit.
+- `/new-chart <app>`: *written, usable from Phase 2.* Refuses to run until `helm/charts/library/common` exists; reads the library's real values interface (and `apps/homepage` as the reference consumer) rather than hardcoding one. Researches the app (upstream docs, image, ports, config path, UID/GID, kubesearch), scaffolds `helm/charts/apps/<app>` on `common` with `values.yaml` + `values.schema.json`, runs `helm lint`/`helm template`/`ct`, generates README via helm-docs. Ends by telling the user what to enter in the Argo UI (repo, path, values file, namespace); it does not create the Argo app.
+- `/blog-outline <post>`: *available.* Turns a post's journal entries into a bullet outline at `journal/outlines/<NN>-<slug>.md`, with links to the code at the post's git tag, a fact-check list, and a "dropped from the journal" list so nothing silently disappears.
 
 ## Commands
 
