@@ -1,0 +1,7 @@
+{{ include "app.fullname" . }} has been deployed.
+
+{{- if .Values.ingress.enabled }}
+Available at: http{{ if .Values.ingress.tls }}s{{ end }}://{{ .Values.ingress.host }}
+{{- else }}
+Run `kubectl port-forward svc/{{ include "app.fullname" . }} {{ .Values.service.port }}:{{ .Values.service.port }}` to access it locally.
+{{- end }}

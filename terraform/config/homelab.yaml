@@ -1,0 +1,46 @@
+# Single environment for this homelab. If a second Proxmox host/environment
+# ever shows up, add a sibling file here (e.g. lab2.yaml) — every stack under
+# resources/ picks its config via the ENV env var, no other changes needed.
+
+# Azure Blob backend for this environment's Terraform state.
+# Resource group / storage account / container are created manually —
+# fill in whatever you provisioned.
+deployment_storage_resource_group_name: rg-homelab-tfstate
+deployment_storage_account_name: sthomelabtfstate
+deployment_storage_container_name: tfstate
+
+proxmox_node: pve
+gateway: 192.168.1.1
+lxc_ostemplate: local:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst
+
+talos:
+  cluster_name: homelab
+  cluster_endpoint: "https://192.168.1.70:6443" # single control-plane node's IP; point at control_plane_vip below instead if you go HA
+  # control_plane_vip: "192.168.1.72" # only needed with more than one controlplane node
+  talos_version: "1.9.1" # no leading "v" — the module adds that where each provider field needs it
+  kubernetes_version: "1.32.0"
+  install_disk: /dev/vda # matches the virtio0 disk interface proxmox-talos-vm uses
+  # nameservers: ["192.168.1.1", "1.1.1.1"]
+  # Build this at https://factory.talos.dev with at least the
+  # siderolabs/qemu-guest-agent system extension (so Proxmox can see the
+  # VM's status) — paste the schematic ID it gives you, not a full URL; the
+  # module builds both the image download URL and the install-image
+  # reference from this same ID so upgrades keep the right extensions.
+  schematic_id: "<schematic-id>"
+  nodes:
+    controlplane-01:
+      role: controlplane
+      cores: 4
+      memory: 8192
+      disk_size_gb: 40
+      network_bridge: vmbr0
+      ip_address: "192.168.1.70/24"
+      gateway: "192.168.1.1"
+    worker-01:
+      role: worker
+      cores: 4
+      memory: 8192
+      disk_size_gb: 60
+      network_bridge: vmbr0
+      ip_address: "192.168.1.71/24"
+      gateway: "192.168.1.1"

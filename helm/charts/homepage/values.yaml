@@ -1,0 +1,28 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/gethomepage/homepage
+  tag: latest
+  pullPolicy: Always
+
+service:
+  type: ClusterIP
+  port: 3000
+  targetPort: 3000
+
+ingress:
+  enabled: false
+  className: ""
+  host: homepage.home.arpa
+  tls: false
+
+# Backs /app/public/images and /app/public/icons (uploaded via the UI).
+# The config itself (services.yaml, settings.yaml, etc.) is mounted from the
+# chart's files/ directory via a ConfigMap instead — see files/README.md.
+persistence:
+  enabled: true
+  size: 1Gi
+  storageClass: ""
+  accessMode: ReadWriteOnce
+
+resources: {}

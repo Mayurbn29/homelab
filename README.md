@@ -1,41 +1,67 @@
-# 🏠 My Homelab  
+# 🏠 Homelab
 
-This repository documents my homelab setup, configuration, and experiments.  
+This repo documents my homelab: the infrastructure code, the self-hosted apps, and the reasoning behind how it's put together.
 
-## Why Homelab?  
+## Why
 
-As a platform engineer by day, I deal with infrastructure, automation, and Kubernetes on a professional level. My homelab serves as a sandbox where I can tinker with new technologies, test out self-hosted applications, and refine my skills. Running workloads at home also gives me hands-on experience with designing scalable, secure, and maintainable systems—something I believe is invaluable.  
+As a platform engineer, I work with infrastructure, automation, and Kubernetes professionally. This homelab is where I get to experiment without a change-review process — try new tools, self-host things I actually use, and feel the full weight of running them end to end: backups, security, upgrades, the works.
 
-## Current Setup  
+## Architecture
 
-I'm currently running my homelab on **Proxmox**, leveraging **LXC containers** to keep things lightweight and efficient. While virtual machines offer full isolation, LXC provides a great balance between performance and flexibility.  
+Everything runs on a single **Proxmox** host today, provisioned with **Terraform + Terragrunt** rather than clicked together in the UI — see [`terraform/`](terraform/) for how that's structured. State lives in **Azure Blob** storage, independent of the homelab hardware itself.
 
-## The Plan: Kubernetes on LXC  
+| Workload type | Where | Why |
+| --- | --- | --- |
+| Lightweight standalone services | LXC containers | Cheaper than a VM, good enough isolation for most self-hosted apps |
+| Non-cluster workloads needing a full kernel | VMs | Tailscale-connected hosts today |
+| Kubernetes cluster nodes | VMs running **Talos Linux** | Immutable, API-managed OS purpose-built for running Kubernetes — no SSH, no config drift |
 
-The next big step in my homelab is migrating everything to a **Kubernetes cluster running on LXC containers**. Instead of using Talos or K3s, I want to experiment with setting up a cluster directly on Proxmox LXC nodes. This approach comes with its own challenges (e.g., networking, persistent storage), but it's a great way to learn more about Kubernetes at a deeper level.  
+**The plan:** move from standalone LXC/VM workloads to a **Talos Kubernetes cluster on Proxmox VMs**, deployed via GitOps rather than `kubectl apply`.
 
-## Homelab Goals  
+## Self-Hosted Apps
 
-- **Kubernetes Cluster:** Self-hosted, running on Proxmox LXC  
-- **GitOps-Driven:** Everything managed declaratively via Git  
-- **Storage & Backups:** Centralized storage with automated backups  
-- **Self-Hosting Applications:** Running useful apps while learning best practices  
-- **Security & Access Control:** Proper RBAC, secrets management, and hardening  
+| App | Description | Status |
+| --- | --- | --- |
+| [Homepage](https://gethomepage.dev/) | Dashboard for everything else in the homelab | ✅ Running (docker-compose today; a [Helm chart](helm/charts/homepage/) is drafted for the move to Kubernetes) |
 
-## Hardware  
+More to come — see [`helm/`](helm/). The plan is to build a Helm chart for most popular self-hosted apps as they get added here, general enough to eventually live in their own public chart repo.
 
-Currently running a mix of Proxmox LXC containers and some bare-metal nodes. The idea is to maximize resource efficiency while keeping things modular.  
+## Infrastructure & Tooling
 
-## Future Experiments  
+| Tool | Used for |
+| --- | --- |
+| [Terraform](https://www.terraform.io/) + [Terragrunt](https://terragrunt.gruntwork.io/) | Declaratively provisioning Proxmox LXC containers & VMs |
+| [bpg/proxmox](https://registry.terraform.io/providers/bpg/proxmox) | Terraform provider for Proxmox |
+| [Talos Linux](https://www.talos.dev/) + [siderolabs/talos](https://registry.terraform.io/providers/siderolabs/talos) | OS and Terraform provider for the Kubernetes cluster nodes |
+| Azure Blob Storage | Terraform remote state |
+| [Helm](https://helm.sh/) | Packaging self-hosted apps for the future Kubernetes cluster |
+| [Tailscale](https://tailscale.com/) | Secure access into the homelab, including from GitHub Actions runners |
+| GitHub Actions | On-demand (not continuous) infra changes — see [`.github/workflows/`](.github/workflows/) |
+| FluxCD / ArgoCD *(planned)* | GitOps delivery once the Kubernetes cluster exists |
 
-- Exploring **FluxCD/ArgoCD** for GitOps  
-- Setting up **Ingress and Load Balancing**  
-- Implementing **Centralized Logging & Monitoring**  
-- Integrating **Tailscale/VPN for Secure Access**  
-- Playing with **Service Mesh & Advanced Networking**  
+## Secrets
 
-## Repo Structure  
+Nothing lives in this repo in plaintext. Proxmox, Azure, and Tailscale credentials are supplied via environment variables locally, or via GitHub Actions secrets scoped to a `homelab` Environment in CI — which can optionally require manual approval before anything applies.
 
-This repo will evolve as I move towards a full Kubernetes-based setup. Expect to see Terraform, Ansible, Helm charts, and YAML manifests soon!  
+## Repo Structure
 
-Stay tuned for updates. 🚀  
+```
+.
+├── terraform/     # Terraform modules + Terragrunt stacks for Proxmox infra
+│                  # (state in Azure Blob — see terraform/README.md)
+├── helm/          # Helm charts for self-hosted apps, plus values for third-party charts
+├── homepage/      # gethomepage/homepage dashboard config (docker-compose today)
+└── .github/       # CI: on-demand Terraform/Terragrunt runs via GitHub Actions
+```
+
+## Roadmap
+
+- [ ] Talos Kubernetes cluster on Proxmox VMs
+- [ ] GitOps delivery via FluxCD or ArgoCD
+- [ ] Ingress & load balancing
+- [ ] Centralized logging & monitoring
+- [ ] Broader Tailscale-based access to homelab services
+- [ ] Service mesh & advanced networking
+- [ ] Helm charts for more self-hosted apps, eventually split into their own repo
+
+Stay tuned for updates. 🚀

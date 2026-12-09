@@ -1,0 +1,96 @@
+# Terraform / Terragrunt
+
+Infrastructure-as-code for the Proxmox host this homelab runs on, managed
+with Terraform + Terragrunt. State lives in Azure Blob storage rather than
+locally or on the Proxmox host itself, so it survives independently of the
+homelab hardware.
+
+```
+terraform/
+├── config/      # one <env>.yaml per environment — backend location + all stack inputs
+├── modules/     # reusable modules (proxmox-lxc, proxmox-vm, proxmox-talos-vm, talos-cluster)
+└── resources/   # Terragrunt stacks — one folder per component, env-agnostic
+    ├── terragrunt.hcl        # root: azurerm remote state + proxmox provider generation
+    ├── lxc-containers/
+    ├── vms/
+    └── talos-cluster/
+```
+
+The Proxmox provider (`bpg/proxmox`) and the Azure Blob remote state are
+both wired up once, at the root `resources/terragrunt.hcl`, and shared by
+every stack underneath it — nothing provider- or backend-related needs
+repeating per stack. Provider and Azure auth are never stored in this repo;
+both come from environment variables (`PROXMOX_VE_*`, `ARM_*`) at apply
+time, whether that's a local shell or CI.
+
+Stacks themselves don't know which environment they belong to — that's
+selected at runtime via the `ENV` variable, which points at a matching
+`config/<ENV>.yaml` holding everything environment-specific: the backend
+storage account, the target Proxmox node, IP ranges, templates. Right now
+there's only `homelab.yaml`, since this is a single Proxmox host, but the
+split means a second host or environment is just another YAML file, not a
+restructuring.
+
+There are currently three stacks:
+
+- **`lxc-containers`** — lightweight LXC containers on Proxmox, for
+  self-hosted services that don't need full VM isolation.
+- **`vms`** — full VMs cloned from a cloud-init template, used for anything
+  that needs its own kernel but isn't part of the Kubernetes cluster —
+  currently, Tailscale-connected hosts (Tailscale installed manually after
+  provisioning).
+- **`talos-cluster`** — the Kubernetes cluster nodes, running
+  [Talos Linux](https://www.talos.dev/). This one's structured differently
+  from `vms` because Talos isn't a normal cloud-init'd Linux distro: the
+  `proxmox-talos-vm` module imports a prebuilt Talos disk image straight
+  onto each VM's boot disk (no template clone), and the `talos-cluster`
+  module (which composes it) then uses the `siderolabs/talos` provider to
+  generate each node's machine config, apply it over the network, bootstrap
+  etcd, and hand back a kubeconfig. That provider is generated inside
+  `resources/talos-cluster/terragrunt.hcl` itself rather than at the shared
+  root, since nothing else here talks to Talos. Talos still reads its
+  initial static IP from Proxmox's cloud-init-style `initialization` block
+  (its "nocloud" platform variant understands that datasource) — it just
+  never gets SSH'd into or cloud-init-scripted the way `vms` does.
+
+  Two things have to exist before this stack can apply:
+  - A Talos image schematic built at
+    [Image Factory](https://factory.talos.dev) with at least the
+    `siderolabs/qemu-guest-agent` extension, its ID set as
+    `talos.schematic_id` in `config/homelab.yaml`. The module builds both
+    the image download URL and the install-image reference from that one
+    ID, so an upgrade reinstalls with the same extensions rather than
+    reverting to a vanilla image.
+  - Each node's static IP assigned in `config/homelab.yaml` — has to be
+    known before the machine config is generated and before Terraform can
+    reach the node to apply it, not discovered after the fact.
+
+  `talosconfig` and `kubeconfig` come out as sensitive Terraform outputs,
+  not files — pull them out explicitly and never commit them:
+  ```bash
+  cd terraform/resources/talos-cluster
+  terragrunt output -raw kubeconfig > ~/.kube/homelab.config
+  terragrunt output -raw talosconfig > ~/.talos/homelab.config
+  ```
+  Until there's somewhere for CI to put those two secrets, apply this stack
+  from a local shell rather than through the workflow below.
+
+  Modeled after [this writeup](https://www.jonashietala.se/blog/2026/05/22/talos_linux_on_proxmox_with_terraform/)
+  of the same setup — worth reading if something here doesn't apply cleanly
+  to newer `bpg/proxmox`/`siderolabs/talos` provider versions than the ones
+  pinned in these modules. It also flags a real Proxmox/provider version
+  compatibility gotcha (disk resize failures on `bpg/proxmox` 0.95.x against
+  Proxmox 8.x — fixed on Proxmox 9.1.6) worth checking if `terraform apply`
+  fails on disk resize.
+
+## CI
+
+[`.github/workflows/terraform.yaml`](../.github/workflows/terraform.yaml)
+runs any stack on demand from the Actions tab, rather than on every push —
+infra changes here are deliberate, not continuous. Since GitHub's hosted
+runners can't reach Proxmox on the home LAN directly, the job joins the
+tailnet mid-run (`tailscale/github-action`) before touching Terragrunt; the
+Proxmox host is reachable there because it's on the same tailnet. The job
+runs against a `homelab` GitHub Environment, which is where its Tailscale,
+Azure, and Proxmox credentials live as secrets, and which can optionally
+require manual approval before an apply or destroy goes through.

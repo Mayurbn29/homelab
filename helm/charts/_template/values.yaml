@@ -1,0 +1,28 @@
+replicaCount: 1
+
+image:
+  repository: CHANGE_ME
+  tag: latest
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 80
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  tls: false
+
+persistence:
+  enabled: false
+  size: 1Gi
+  storageClass: ""
+  accessMode: ReadWriteOnce
+  mountPath: /data
+
+resources: {}
+
+env: {}

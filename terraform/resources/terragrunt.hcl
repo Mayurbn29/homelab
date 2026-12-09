@@ -1,0 +1,47 @@
+locals {
+  environment = lower(get_env("ENV", "homelab"))
+  global      = yamldecode(file("${get_terragrunt_dir()}/../config/${local.environment}.yaml"))
+}
+
+# Azure Blob backend, shared by every stack under resources/. Each stack gets
+# its own state file, keyed by environment and its path relative to here.
+remote_state {
+  backend = "azurerm"
+
+  generate = {
+    path      = "backend.tf"
+    if_exists = "overwrite_terragrunt"
+  }
+
+  config = {
+    resource_group_name  = local.global.deployment_storage_resource_group_name
+    storage_account_name = local.global.deployment_storage_account_name
+    container_name        = local.global.deployment_storage_container_name
+    key                    = "${local.environment}/${path_relative_to_include()}/terraform.tfstate"
+
+    # Auth via `az login` or ARM_* environment variables — nothing secret
+    # lives in this repo.
+    use_azuread_auth = true
+  }
+}
+
+# Proxmox provider, shared by every stack. Configured entirely through
+# PROXMOX_VE_ENDPOINT / PROXMOX_VE_API_TOKEN / PROXMOX_VE_SSH_USERNAME /
+# PROXMOX_VE_SSH_PRIVATE_KEY / PROXMOX_VE_INSECURE environment variables so
+# no credentials need to live in Terragrunt inputs.
+generate "provider_proxmox" {
+  path      = "provider.tf"
+  if_exists = "overwrite_terragrunt"
+  contents  = <<EOF
+terraform {
+  required_providers {
+    proxmox = {
+      source  = "bpg/proxmox"
+      version = "~> 0.95"
+    }
+  }
+}
+
+provider "proxmox" {}
+EOF
+}

@@ -1,0 +1,9 @@
+apiVersion: v2
+name: homepage
+description: Helm chart for gethomepage/homepage, a self-hosted application dashboard
+type: application
+version: 0.1.0
+appVersion: "latest"
+home: https://gethomepage.dev
+sources:
+  - https://github.com/gethomepage/homepage
