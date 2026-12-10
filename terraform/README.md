@@ -8,12 +8,13 @@ homelab hardware.
 ```
 terraform/
 ├── config/      # one <env>.yaml per environment — backend location + all stack inputs
-├── modules/     # reusable modules (proxmox-lxc, proxmox-vm, proxmox-talos-vm, talos-cluster)
+├── modules/     # reusable modules (proxmox-lxc, proxmox-vm, proxmox-talos-vm, talos-cluster, argocd-bootstrap)
 └── resources/   # Terragrunt stacks — one folder per component, env-agnostic
     ├── terragrunt.hcl        # root: azurerm remote state + proxmox provider generation
     ├── lxc-containers/
     ├── vms/
-    └── talos-cluster/
+    ├── talos-cluster/
+    └── argocd-bootstrap/     # depends on talos-cluster
 ```
 
 The Proxmox provider (`bpg/proxmox`) and the Azure Blob remote state are
@@ -31,7 +32,7 @@ there's only `homelab.yaml`, since this is a single Proxmox host, but the
 split means a second host or environment is just another YAML file, not a
 restructuring.
 
-There are currently three stacks:
+There are currently four stacks:
 
 - **`lxc-containers`** — lightweight LXC containers on Proxmox, for
   self-hosted services that don't need full VM isolation.
@@ -89,6 +90,28 @@ There are currently three stacks:
   compatibility gotcha (disk resize failures on `bpg/proxmox` 0.95.x against
   Proxmox 8.x — fixed on Proxmox 9.1.6) worth checking if `terraform apply`
   fails on disk resize.
+
+- **`argocd-bootstrap`** — installs [Argo CD](https://argo-cd.readthedocs.io/)
+  into the Talos cluster with a single `helm_release` (upstream `argo-cd`
+  chart; version under `argocd:` in `config/homelab.yaml`, values in
+  [`helm/values/argo-cd.yaml`](../helm/values/argo-cd.yaml)). It reads the
+  cluster's API endpoint and client certificates from `talos-cluster`'s
+  outputs through a Terragrunt `dependency`, so it can only be planned once
+  the cluster exists. Terraform owns this install: upgrading Argo CD is a
+  chart-version bump and a re-apply. Apps themselves are created by hand in
+  the Argo CD UI, not by Terraform.
+
+  Logging in the first time (Dex/SSO is off, so it's the built-in `admin`
+  user):
+  ```bash
+  export KUBECONFIG=~/.kube/homelab.config
+  kubectl -n argocd get secret argocd-initial-admin-secret \
+    -o jsonpath='{.data.password}' | base64 -d; echo
+  kubectl -n argocd port-forward svc/argocd-server 8080:443
+  # → https://localhost:8080 (self-signed cert), user: admin
+  ```
+  Change the password after the first login, then delete
+  `argocd-initial-admin-secret`.
 
 ## CI
 

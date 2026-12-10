@@ -42,8 +42,8 @@ Decision details:
 | A1 | OIDC in the workflow and Terraform backend | Claude | ✅ done |
 | A2 | Bump Talos/k8s versions, add the schematic ID slot | Claude | ✅ done |
 | A3 | Allow `talos-cluster` through CI | Claude | ✅ done |
-| A4 | `argocd-bootstrap` stack (installs Argo CD only) | Claude | ⬜ next |
-| A5 | Setup runbook in `terraform/README.md` | Claude | ⬜ |
+| A4 | `argocd-bootstrap` stack (installs Argo CD only) | Claude | ✅ done |
+| A5 | Setup runbook in `terraform/README.md` | Claude | ⬜ next |
 | B1 | Azure: storage, app registration, OIDC federated credential, role | user | ⬜ |
 | B2 | Proxmox: `terraform@pve` user, API token, SSH user | user | ⬜ |
 | B3 | Tailscale: subnet router for `192.168.1.0/24`, ACL for `tag:ci`, OAuth client | user | ⬜ |
@@ -57,7 +57,7 @@ Step details:
 - **A1:** `permissions: id-token: write` and `ARM_USE_OIDC=true` in the workflow, `ARM_CLIENT_SECRET` removed. `use_oidc` is deliberately *not* set in the root `terragrunt.hcl` backend: the backend reads `ARM_USE_OIDC` from the environment, so local runs keep using `az login`.
 - **A2:** Talos 1.14.8 / Kubernetes 1.37.4 (verified against GitHub releases 2026-12-10; Talos 1.14 ships k8s 1.37). `siderolabs/talos` provider pinned to `~> 0.12.0` in both the module and the stack (0.12 is built on the Talos 1.14 SDK; 0.13 targets 1.15). `schematic_id` comes from B4. Follow-up after bring-up: module patches use deprecated-but-supported v1alpha1 fields (`.machine.network.*`, `.cluster.allowSchedulingOnControlPlanes`); migrate to `ResolverConfig` / `Layer2VIPConfig` / `KubeNodeConfig`.
 - **A3:** kubeconfig stays in Azure state; fetch locally with `terragrunt output -raw kubeconfig`. Docs updated (CLAUDE.md "Commands", `terraform/README.md`).
-- **A4:** new `terraform/resources/argocd-bootstrap` stack: `dependency` on talos-cluster outputs → `helm_release` for Argo CD only, plus a workflow option.
+- **A4:** `modules/argocd-bootstrap` + `resources/argocd-bootstrap`: one `helm_release` (argo-cd chart 10.20.6 = Argo CD v3.6.4, `hashicorp/helm ~> 3.3`), values from `helm/values/argo-cd.yaml` (Dex off), chart version in `homelab.yaml` under `argocd:`. Terraform owns the Argo install — upgrades are a chart-version bump + re-apply, never a self-managing Argo app. New talos-cluster output `kubernetes_client_configuration` (base64 certs; helm provider decodes).
 - **B1:** RG / storage account / container, app registration + federated credential, *Storage Blob Data Contributor* on the storage account.
 - **B2:** the SSH user is needed by `bpg/proxmox` for disk imports.
 - **B3:** the ACL must let `tag:ci` reach 8006/22 (Proxmox) **and** 50000 (Talos API) / 6443 (k8s API), or the talos provider times out from CI.
@@ -92,7 +92,7 @@ Details: journal entries are `journal/YYYY-MM-DD-<slug>.md` (raw, append-only), 
 - **Not done:** no infrastructure exists yet, and nothing has been planned or applied against Proxmox.
 - **Open:** blog hosting platform, CNI, Longhorn, and whether to open a PR so `main` gets the plan and skills.
 
-**Next:** user runs B1 (Azure setup); Claude does A4 (`argocd-bootstrap`) and A5 (runbook).
+**Next:** user runs B1–B5 at their own pace; Claude does A5 (runbook).
 
 ### Skills (`.claude/skills/<name>/SKILL.md`)
 
@@ -111,14 +111,14 @@ There is no `live/`-per-environment nesting — stacks under `terraform/resource
 ```bash
 export ENV=homelab   # optional, it's the default
 
-cd terraform/resources/lxc-containers   # or vms, or talos-cluster
+cd terraform/resources/lxc-containers   # or vms, talos-cluster, argocd-bootstrap
 terragrunt plan
 terragrunt apply
 ```
 
-`lxc-containers`, `vms`, and `talos-cluster` have no dependency on each other. To run every stack in the environment together: `cd terraform/resources && terragrunt run-all plan|apply`.
+`lxc-containers`, `vms`, and `talos-cluster` have no dependency on each other. `argocd-bootstrap` depends on `talos-cluster` (a `dependency` block reads its `kubernetes_client_configuration` output), so it can only be planned once the cluster exists — its mocks cover `init`/`validate` only. To run every stack in the environment together: `cd terraform/resources && terragrunt run-all plan|apply`.
 
-Requires `PROXMOX_VE_ENDPOINT`, `PROXMOX_VE_API_TOKEN`, `PROXMOX_VE_SSH_USERNAME`, `PROXMOX_VE_SSH_PRIVATE_KEY` (Proxmox provider) and `az login` locally / GitHub OIDC in CI (Azure Blob state backend, `use_azuread_auth`) — never stored in this repo. The `.github/workflows/terraform.yaml` workflow runs the same commands on demand from the Actions tab, tunneling a hosted runner into the homelab's tailnet via `tailscale/github-action` since Proxmox isn't reachable from the public internet. All three stacks can be applied via the workflow. `talos-cluster`'s sensitive `kubeconfig`/`talosconfig` outputs persist in Azure state, so after a CI apply fetch them locally with `terragrunt output -raw kubeconfig` / `talosconfig`.
+Requires `PROXMOX_VE_ENDPOINT`, `PROXMOX_VE_API_TOKEN`, `PROXMOX_VE_SSH_USERNAME`, `PROXMOX_VE_SSH_PRIVATE_KEY` (Proxmox provider) and `az login` locally / GitHub OIDC in CI (Azure Blob state backend, `use_azuread_auth`) — never stored in this repo. The `.github/workflows/terraform.yaml` workflow runs the same commands on demand from the Actions tab, tunneling a hosted runner into the homelab's tailnet via `tailscale/github-action` since Proxmox isn't reachable from the public internet. All stacks can be applied via the workflow. `talos-cluster`'s sensitive `kubeconfig`/`talosconfig` outputs persist in Azure state, so after a CI apply fetch them locally with `terragrunt output -raw kubeconfig` / `talosconfig`.
 
 ### Helm (`helm/`)
 
@@ -130,7 +130,7 @@ No install/release automation exists yet — charts are applied manually with `h
 
 - `terraform/modules/` — reusable, provider-level modules with no Terragrunt or environment awareness: `proxmox-lxc`, `proxmox-vm` (template clone, for non-cluster hosts), `proxmox-talos-vm` (imports a Talos disk image directly as the boot disk — no template clone; static IP still comes from Proxmox's cloud-init-style `initialization` block, which Talos's nocloud platform variant reads), and `talos-cluster` (composes `proxmox-talos-vm` for the nodes, then uses the `siderolabs/talos` provider to generate/apply machine config, bootstrap, and fetch a kubeconfig). `bpg/proxmox` is pinned to `~> 0.95` everywhere — older versions have a known disk-resize bug against newer Proxmox.
 - `terraform/config/<env>.yaml` — the only place environment-specific values live, including the Terraform state backend's own location (`deployment_storage_*` keys) alongside stack inputs. Adding a second environment is a new YAML file here, not a directory restructure.
-- `terraform/resources/terragrunt.hcl` (root) — wires up the Azure Blob `remote_state` block and generates the `bpg/proxmox` provider config once; every stack underneath inherits both via `include "root" { path = find_in_parent_folders() }`. Individual stacks never declare the Proxmox provider or backend themselves. `talos-cluster` is the one exception: it generates its own `siderolabs/talos` provider locally, since no other stack needs it.
+- `terraform/resources/terragrunt.hcl` (root) — wires up the Azure Blob `remote_state` block and generates the `bpg/proxmox` provider config once; every stack underneath inherits both via `include "root" { path = find_in_parent_folders() }`. Individual stacks never declare the Proxmox provider or backend themselves. Exceptions: `talos-cluster` generates its own `siderolabs/talos` provider locally, since no other stack needs it; `argocd-bootstrap` generates its own `hashicorp/helm` provider (credentials fed from the talos-cluster dependency as module variables) and disables the inherited Proxmox provider by redeclaring `generate "provider_proxmox"` with `disable = true`.
 - `terraform/resources/<stack>/terragrunt.hcl` — one flat folder per component (no per-environment nesting). Each reads its config via `yamldecode(file("${get_terragrunt_dir()}/${path_relative_from_include()}/../config/${local.environment}.yaml"))` and points `terraform.source` at a module. Cross-stack references (when needed) use `dependency` blocks, not the plain `dependencies` block — that gives access to `dependency.<name>.outputs.*`, not just apply ordering.
 
 ### Helm charts

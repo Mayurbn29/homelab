@@ -47,3 +47,9 @@ talos:
       network_bridge: vmbr0
       ip_address: "192.168.1.71/24"
       gateway: "192.168.1.1"
+
+# Argo CD, installed by the argocd-bootstrap stack into the talos cluster.
+# Chart values live in helm/values/argo-cd.yaml.
+argocd:
+  namespace: argocd
+  chart_version: "10.20.6" # argo-helm argo-cd chart; Argo CD v3.6.4

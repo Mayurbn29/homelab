@@ -14,3 +14,9 @@ output "node_ips" {
   description = "Map of node name to its static IPv4 address (CIDR)."
   value       = { for k, v in var.nodes : k => v.ip_address }
 }
+
+output "kubernetes_client_configuration" {
+  description = "Host plus base64-encoded CA/client certificate/client key for the new cluster, in the shape provider blocks (helm, kubernetes) want. Consumed by the argocd-bootstrap stack via a Terragrunt dependency."
+  value       = data.talos_cluster_kubeconfig.this.kubernetes_client_configuration
+  sensitive   = true
+}

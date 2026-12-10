@@ -1,0 +1,10 @@
+# Values for the upstream argo-cd chart (https://github.com/argoproj/argo-helm),
+# installed by terraform/resources/argocd-bootstrap, not by Argo CD itself.
+# Terraform owns this release: change values or the chart version (in
+# terraform/config/homelab.yaml) and re-apply that stack. Don't also create an
+# Argo CD app for argo-cd, or the two will fight over it.
+
+# No SSO yet: log in as `admin`. The initial password is in the
+# argocd-initial-admin-secret secret (see terraform/README.md).
+dex:
+  enabled: false

@@ -11,6 +11,7 @@ on:
           - lxc-containers
           - vms
           - talos-cluster
+          - argocd-bootstrap
       tgEnv:
         required: true
         type: string
