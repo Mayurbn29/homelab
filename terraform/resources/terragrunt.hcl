@@ -19,7 +19,10 @@ remote_state {
     container_name        = local.global.deployment_storage_container_name
     key                    = "${local.environment}/${path_relative_to_include()}/terraform.tfstate"
 
-    # Auth via `az login` or ARM_* environment variables — nothing secret
+    # Auth via `az login` locally, or GitHub OIDC in CI (the workflow sets
+    # ARM_USE_OIDC=true + ARM_CLIENT_ID/TENANT_ID/SUBSCRIPTION_ID, which the
+    # backend reads from the environment). `use_oidc` is deliberately not
+    # set here, so local runs keep using the Azure CLI login. Nothing secret
     # lives in this repo.
     use_azuread_auth = true
   }

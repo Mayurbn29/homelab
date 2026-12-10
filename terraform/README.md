@@ -72,8 +72,15 @@ There are currently three stacks:
   terragrunt output -raw kubeconfig > ~/.kube/homelab.config
   terragrunt output -raw talosconfig > ~/.talos/homelab.config
   ```
-  Until there's somewhere for CI to put those two secrets, apply this stack
-  from a local shell rather than through the workflow below.
+  Applying through the workflow below is fine: CI never needs these files
+  itself, and both outputs persist in the Azure state, so the commands above
+  work from any shell with `az login` access after a CI apply.
+
+  The machine-config patches in `modules/talos-cluster` still use v1alpha1
+  fields Talos has deprecated (`.machine.network.*` since 1.12,
+  `.cluster.allowSchedulingOnControlPlanes` since 1.14). They're still
+  supported; moving to the multi-document format (`ResolverConfig`,
+  `Layer2VIPConfig`, `KubeNodeConfig`) is a follow-up once the cluster is up.
 
   Modeled after [this writeup](https://www.jonashietala.se/blog/2026/05/22/talos_linux_on_proxmox_with_terraform/)
   of the same setup — worth reading if something here doesn't apply cleanly
@@ -94,3 +101,10 @@ Proxmox host is reachable there because it's on the same tailnet. The job
 runs against a `homelab` GitHub Environment, which is where its Tailscale,
 Azure, and Proxmox credentials live as secrets, and which can optionally
 require manual approval before an apply or destroy goes through.
+
+Azure auth from CI uses OIDC rather than a client secret: the job requests
+a GitHub OIDC token (`permissions: id-token: write`) and, with
+`ARM_USE_OIDC=true`, the azurerm backend exchanges it for a short-lived
+Azure token via a federated credential on the app registration. The only
+Azure values stored in GitHub are `ARM_CLIENT_ID`, `ARM_TENANT_ID` and
+`ARM_SUBSCRIPTION_ID`, which are identifiers, not credentials.

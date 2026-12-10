@@ -17,8 +17,11 @@ talos:
   cluster_name: homelab
   cluster_endpoint: "https://192.168.1.70:6443" # single control-plane node's IP; point at control_plane_vip below instead if you go HA
   # control_plane_vip: "192.168.1.72" # only needed with more than one controlplane node
-  talos_version: "1.9.1" # no leading "v" — the module adds that where each provider field needs it
-  kubernetes_version: "1.32.0"
+  # Keep these two in step: each Talos minor supports a fixed Kubernetes
+  # range (1.14 ships 1.37), and the siderolabs/talos provider pin in the
+  # module + stack tracks the Talos minor (provider 0.12 = Talos 1.14 SDK).
+  talos_version: "1.14.8" # no leading "v" — the module adds that where each provider field needs it
+  kubernetes_version: "1.37.4"
   install_disk: /dev/vda # matches the virtio0 disk interface proxmox-talos-vm uses
   # nameservers: ["192.168.1.1", "1.1.1.1"]
   # Build this at https://factory.talos.dev with at least the

@@ -39,10 +39,10 @@ Decision details:
 | Step | What | Who | Status |
 |---|---|---|---|
 | 0 | Branch, commit, journal scaffold, skills | Claude | ✅ done and pushed |
-| A1 | OIDC in the workflow and Terraform backend | Claude | ⬜ next |
-| A2 | Bump Talos/k8s versions, add the schematic ID slot | Claude | ⬜ |
-| A3 | Allow `talos-cluster` through CI | Claude | ⬜ |
-| A4 | `argocd-bootstrap` stack (installs Argo CD only) | Claude | ⬜ |
+| A1 | OIDC in the workflow and Terraform backend | Claude | ✅ done |
+| A2 | Bump Talos/k8s versions, add the schematic ID slot | Claude | ✅ done |
+| A3 | Allow `talos-cluster` through CI | Claude | ✅ done |
+| A4 | `argocd-bootstrap` stack (installs Argo CD only) | Claude | ⬜ next |
 | A5 | Setup runbook in `terraform/README.md` | Claude | ⬜ |
 | B1 | Azure: storage, app registration, OIDC federated credential, role | user | ⬜ |
 | B2 | Proxmox: `terraform@pve` user, API token, SSH user | user | ⬜ |
@@ -54,9 +54,9 @@ Decision details:
 The A and B tracks don't depend on each other, so the user can work through B while Claude does A. **Still to decide before the first apply:** the CNI (Flannel or Cilium), and whether Longhorn will be wanted, since that changes the Talos schematic.
 
 Step details:
-- **A1:** `permissions: id-token: write` and `ARM_USE_OIDC=true` in the workflow (drop `ARM_CLIENT_SECRET`); `use_oidc = true` in the root `terragrunt.hcl` backend. Local runs keep using `az login`.
-- **A2:** `talos_version` / `kubernetes_version` in `terraform/config/homelab.yaml` are 1.9.1 / 1.32.0, so bump to current stable; `schematic_id` comes from B4.
-- **A3:** kubeconfig stays in Azure state; fetch locally with `terragrunt output -raw kubeconfig`. Update the CI note under "Commands" when done.
+- **A1:** `permissions: id-token: write` and `ARM_USE_OIDC=true` in the workflow, `ARM_CLIENT_SECRET` removed. `use_oidc` is deliberately *not* set in the root `terragrunt.hcl` backend: the backend reads `ARM_USE_OIDC` from the environment, so local runs keep using `az login`.
+- **A2:** Talos 1.14.8 / Kubernetes 1.37.4 (verified against GitHub releases 2026-12-10; Talos 1.14 ships k8s 1.37). `siderolabs/talos` provider pinned to `~> 0.12.0` in both the module and the stack (0.12 is built on the Talos 1.14 SDK; 0.13 targets 1.15). `schematic_id` comes from B4. Follow-up after bring-up: module patches use deprecated-but-supported v1alpha1 fields (`.machine.network.*`, `.cluster.allowSchedulingOnControlPlanes`); migrate to `ResolverConfig` / `Layer2VIPConfig` / `KubeNodeConfig`.
+- **A3:** kubeconfig stays in Azure state; fetch locally with `terragrunt output -raw kubeconfig`. Docs updated (CLAUDE.md "Commands", `terraform/README.md`).
 - **A4:** new `terraform/resources/argocd-bootstrap` stack: `dependency` on talos-cluster outputs → `helm_release` for Argo CD only, plus a workflow option.
 - **B1:** RG / storage account / container, app registration + federated credential, *Storage Blob Data Contributor* on the storage account.
 - **B2:** the SSH user is needed by `bpg/proxmox` for disk imports.
@@ -92,7 +92,7 @@ Details: journal entries are `journal/YYYY-MM-DD-<slug>.md` (raw, append-only), 
 - **Not done:** no infrastructure exists yet, and nothing has been planned or applied against Proxmox.
 - **Open:** blog hosting platform, CNI, Longhorn, and whether to open a PR so `main` gets the plan and skills.
 
-**Next:** Claude starts A1–A3 and gives the user the B1 Azure commands so they can work in parallel.
+**Next:** user runs B1 (Azure setup); Claude does A4 (`argocd-bootstrap`) and A5 (runbook).
 
 ### Skills (`.claude/skills/<name>/SKILL.md`)
 
@@ -118,7 +118,7 @@ terragrunt apply
 
 `lxc-containers`, `vms`, and `talos-cluster` have no dependency on each other. To run every stack in the environment together: `cd terraform/resources && terragrunt run-all plan|apply`.
 
-Requires `PROXMOX_VE_ENDPOINT`, `PROXMOX_VE_API_TOKEN`, `PROXMOX_VE_SSH_USERNAME`, `PROXMOX_VE_SSH_PRIVATE_KEY` (Proxmox provider) and `ARM_*` / `az login` (Azure Blob state backend, `use_azuread_auth`) — never stored in this repo. The `.github/workflows/terraform.yaml` workflow runs the same commands on demand from the Actions tab, tunneling a hosted runner into the homelab's tailnet via `tailscale/github-action` since Proxmox isn't reachable from the public internet. `talos-cluster` outputs a sensitive `kubeconfig`/`talosconfig` that CI has nowhere to put yet — apply that one from a local shell (`terragrunt output -raw kubeconfig`), not via the workflow. (Planned to change in Phase 1 step A3 — see "Project plan & status".)
+Requires `PROXMOX_VE_ENDPOINT`, `PROXMOX_VE_API_TOKEN`, `PROXMOX_VE_SSH_USERNAME`, `PROXMOX_VE_SSH_PRIVATE_KEY` (Proxmox provider) and `az login` locally / GitHub OIDC in CI (Azure Blob state backend, `use_azuread_auth`) — never stored in this repo. The `.github/workflows/terraform.yaml` workflow runs the same commands on demand from the Actions tab, tunneling a hosted runner into the homelab's tailnet via `tailscale/github-action` since Proxmox isn't reachable from the public internet. All three stacks can be applied via the workflow. `talos-cluster`'s sensitive `kubeconfig`/`talosconfig` outputs persist in Azure state, so after a CI apply fetch them locally with `terragrunt output -raw kubeconfig` / `talosconfig`.
 
 ### Helm (`helm/`)
 
