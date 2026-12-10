@@ -21,8 +21,14 @@ The Proxmox provider (`bpg/proxmox`) and the Azure Blob remote state are
 both wired up once, at the root `resources/terragrunt.hcl`, and shared by
 every stack underneath it — nothing provider- or backend-related needs
 repeating per stack. Provider and Azure auth are never stored in this repo;
-both come from environment variables (`PROXMOX_VE_*`, `ARM_*`) at apply
-time, whether that's a local shell or CI.
+both come from the environment at apply time: `PROXMOX_VE_ENDPOINT`,
+`PROXMOX_VE_API_TOKEN` (and `PROXMOX_VE_INSECURE` for a self-signed cert),
+plus `az login` locally or OIDC in CI. The provider never SSHes into the
+node: every resource here goes through the Proxmox API.
+
+**First time?** [BOOTSTRAP.md](BOOTSTRAP.md) is the runbook for everything
+that has to exist outside this repo first (Azure, Proxmox token, Tailscale,
+Talos schematic, GitHub environment), and the bring-up order.
 
 Stacks themselves don't know which environment they belong to — that's
 selected at runtime via the `ENV` variable, which points at a matching
@@ -43,8 +49,9 @@ There are currently four stacks:
 - **`talos-cluster`** — the Kubernetes cluster nodes, running
   [Talos Linux](https://www.talos.dev/). This one's structured differently
   from `vms` because Talos isn't a normal cloud-init'd Linux distro: the
-  `proxmox-talos-vm` module imports a prebuilt Talos disk image straight
-  onto each VM's boot disk (no template clone), and the `talos-cluster`
+  `proxmox-talos-vm` module downloads a prebuilt Talos qcow2 into the
+  datastore's `import` content type and creates each VM's boot disk from it
+  with `import_from` (API-only, no template clone, no SSH), and the `talos-cluster`
   module (which composes it) then uses the `siderolabs/talos` provider to
   generate each node's machine config, apply it over the network, bootstrap
   etcd, and hand back a kubeconfig. That provider is generated inside
@@ -54,7 +61,9 @@ There are currently four stacks:
   (its "nocloud" platform variant understands that datasource) — it just
   never gets SSH'd into or cloud-init-scripted the way `vms` does.
 
-  Two things have to exist before this stack can apply:
+  Three things have to exist before this stack can apply:
+  - The `Import` content type enabled on the image datastore (`local` by
+    default), which Proxmox leaves off. See [BOOTSTRAP.md](BOOTSTRAP.md).
   - A Talos image schematic built at
     [Image Factory](https://factory.talos.dev) with at least the
     `siderolabs/qemu-guest-agent` extension, its ID set as
@@ -119,8 +128,10 @@ There are currently four stacks:
 runs any stack on demand from the Actions tab, rather than on every push —
 infra changes here are deliberate, not continuous. Since GitHub's hosted
 runners can't reach Proxmox on the home LAN directly, the job joins the
-tailnet mid-run (`tailscale/github-action`) before touching Terragrunt; the
-Proxmox host is reachable there because it's on the same tailnet. The job
+tailnet mid-run (`tailscale/github-action`, workload identity federation, so
+no Tailscale secret) before touching Terragrunt. The Proxmox host is a
+Tailscale subnet router for the LAN, which is how the runner reaches both
+the Proxmox API and the Talos/Kubernetes APIs on the cluster VMs. The job
 runs against a `homelab` GitHub Environment, which is where its Tailscale,
 Azure, and Proxmox credentials live as secrets, and which can optionally
 require manual approval before an apply or destroy goes through.

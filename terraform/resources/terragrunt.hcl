@@ -29,9 +29,9 @@ remote_state {
 }
 
 # Proxmox provider, shared by every stack. Configured entirely through
-# PROXMOX_VE_ENDPOINT / PROXMOX_VE_API_TOKEN / PROXMOX_VE_SSH_USERNAME /
-# PROXMOX_VE_SSH_PRIVATE_KEY / PROXMOX_VE_INSECURE environment variables so
-# no credentials need to live in Terragrunt inputs.
+# PROXMOX_VE_ENDPOINT / PROXMOX_VE_API_TOKEN / PROXMOX_VE_INSECURE
+# environment variables so no credentials need to live in Terragrunt inputs.
+# No PROXMOX_VE_SSH_*: every resource here goes through the API.
 generate "provider_proxmox" {
   path      = "provider.tf"
   if_exists = "overwrite_terragrunt"

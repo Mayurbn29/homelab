@@ -47,9 +47,10 @@ jobs:
     # you want applies/destroys to need manual approval.
     environment: homelab
     runs-on: ubuntu-latest
-    # id-token: write lets the job request a GitHub OIDC token, which the
-    # azurerm backend exchanges for a short-lived Azure token (ARM_USE_OIDC)
-    # via the app registration's federated credential — no client secret.
+    # id-token: write lets the job request a GitHub OIDC token, which both
+    # Tailscale (workload identity federation) and the azurerm backend
+    # (ARM_USE_OIDC, via the app registration's federated credential) exchange
+    # for short-lived credentials. No Tailscale or Azure secret is stored.
     permissions:
       contents: read
       id-token: write
@@ -60,8 +61,11 @@ jobs:
       ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
       PROXMOX_VE_ENDPOINT: ${{ secrets.PROXMOX_VE_ENDPOINT }}
       PROXMOX_VE_API_TOKEN: ${{ secrets.PROXMOX_VE_API_TOKEN }}
-      PROXMOX_VE_SSH_USERNAME: ${{ secrets.PROXMOX_VE_SSH_USERNAME }}
-      PROXMOX_VE_SSH_PRIVATE_KEY: ${{ secrets.PROXMOX_VE_SSH_PRIVATE_KEY }}
+      # Proxmox ships a self-signed certificate. Set the `homelab` environment
+      # variable PROXMOX_VE_INSECURE to "true" unless the host has a trusted one.
+      PROXMOX_VE_INSECURE: ${{ vars.PROXMOX_VE_INSECURE || 'false' }}
+      # No PROXMOX_VE_SSH_*: every resource in this repo goes through the
+      # Proxmox API (Talos disks use import_from), so the provider never SSHes.
     defaults:
       run:
         shell: bash
@@ -70,15 +74,19 @@ jobs:
         uses: actions/checkout@v4.1.0
 
       # GitHub-hosted runners can't reach Proxmox on your LAN directly, so
-      # this joins your tailnet for the duration of the job. Requires the
-      # Proxmox host itself (or a subnet router) to already be on the
-      # tailnet, and an OAuth client in the Tailscale admin console scoped
-      # to create ephemeral, tagged nodes.
+      # this joins your tailnet for the duration of the job. The Proxmox host
+      # runs as a subnet router for 192.168.1.0/24, so the runner can reach
+      # Proxmox (8006) and the Talos/k8s APIs on the cluster VMs (50000/6443).
+      # Auth is workload identity federation: the same GitHub OIDC token as
+      # Azure (id-token: write above) is exchanged for an ephemeral node key,
+      # so there's no Tailscale secret stored in GitHub. TS_OAUTH_CLIENT_ID
+      # and TS_AUDIENCE come from the federated identity in the Tailscale
+      # admin console (needs the writable auth_keys scope and tag:ci).
       - name: Connect to Tailscale
-        uses: tailscale/github-action@v3
+        uses: tailscale/github-action@v4.4.0
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          audience: ${{ secrets.TS_AUDIENCE }}
           tags: tag:ci
 
       - name: Set up Terraform

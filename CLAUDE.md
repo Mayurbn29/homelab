@@ -31,7 +31,7 @@ Stand up a **Talos Kubernetes cluster** on the Proxmox host and move the self-ho
 Decision details:
 - **GitOps:** not Flux. No app-of-apps, no `ApplicationSet`, no hand-written `Application` YAML. UI-created apps reference `helm/charts/apps/<app>` and `helm/values/<app>.yaml` by path, so chart/values changes are still Git-driven; only the list of apps lives in the cluster.
 - **Charts:** `common` is a Helm 3 library chart (`type: library`); per-app charts carry opinionated defaults (image, ports, paths, probes). Not a single generic chart. Reference: `bjw-s-labs/helm-charts` (`charts/library/common`); `k8s-at-home/library-charts` is archived (2022). kubesearch.dev (indexes Flux HelmReleases and Argo Applications) is the source for real-world values per app.
-- **OIDC:** federated credential for `repo:Mayurbn29/homelab:environment:homelab`, no `ARM_CLIENT_SECRET`.
+- **OIDC:** federated credential for `repo:Mayurbn29/homelab:environment:homelab`, no `ARM_CLIENT_SECRET`. Tailscale uses the same GitHub OIDC token (workload identity federation). The Proxmox API token is the only long-lived secret in GitHub.
 - **Secrets:** Sealed Secrets is the fallback; SOPS needs a plugin under Argo.
 
 ### Phase 1: Talos cluster through Terraform and CI
@@ -43,10 +43,10 @@ Decision details:
 | A2 | Bump Talos/k8s versions, add the schematic ID slot | Claude | ✅ done |
 | A3 | Allow `talos-cluster` through CI | Claude | ✅ done |
 | A4 | `argocd-bootstrap` stack (installs Argo CD only) | Claude | ✅ done |
-| A5 | Setup runbook in `terraform/README.md` | Claude | ⬜ next |
+| A5 | Setup runbook: [terraform/BOOTSTRAP.md](terraform/BOOTSTRAP.md) | Claude | ✅ done |
 | B1 | Azure: storage, app registration, OIDC federated credential, role | user | ⬜ |
-| B2 | Proxmox: `terraform@pve` user, API token, SSH user | user | ⬜ |
-| B3 | Tailscale: subnet router for `192.168.1.0/24`, ACL for `tag:ci`, OAuth client | user | ⬜ |
+| B2 | Proxmox: `terraform@pve` user, API token, enable `Import` on `local` | user | ⬜ |
+| B3 | Tailscale: subnet router for `192.168.1.0/24`, ACL for `tag:ci`, workload identity federation | user | ⬜ |
 | B4 | Talos Factory schematic | user | ⬜ |
 | B5 | GitHub `homelab` environment and secrets | user | ⬜ |
 | C1–C3 | CI plan, apply cluster, verify, apply Argo CD | together | ⬜ |
@@ -59,8 +59,8 @@ Step details:
 - **A3:** kubeconfig stays in Azure state; fetch locally with `terragrunt output -raw kubeconfig`. Docs updated (CLAUDE.md "Commands", `terraform/README.md`).
 - **A4:** `modules/argocd-bootstrap` + `resources/argocd-bootstrap`: one `helm_release` (argo-cd chart 10.20.6 = Argo CD v3.6.4, `hashicorp/helm ~> 3.3`), values from `helm/values/argo-cd.yaml` (Dex off), chart version in `homelab.yaml` under `argocd:`. Terraform owns the Argo install — upgrades are a chart-version bump + re-apply, never a self-managing Argo app. New talos-cluster output `kubernetes_client_configuration` (base64 certs; helm provider decodes).
 - **B1:** RG / storage account / container, app registration + federated credential, *Storage Blob Data Contributor* on the storage account.
-- **B2:** the SSH user is needed by `bpg/proxmox` for disk imports.
-- **B3:** the ACL must let `tag:ci` reach 8006/22 (Proxmox) **and** 50000 (Talos API) / 6443 (k8s API), or the talos provider times out from CI.
+- **B2:** no SSH user: `proxmox-talos-vm` switched from legacy `file_id` (imports via `qm disk import` over SSH, root-equivalent sudo) to `import_from` (API-only), which needs `Import` enabled on the datastore. No resource in the repo needs SSH, so `PROXMOX_VE_SSH_*` are gone. `PROXMOX_VE_INSECURE` is a GitHub environment *variable* (self-signed cert).
+- **B3:** the ACL must let `tag:ci` reach 8006 (Proxmox) **and** 50000 (Talos API) / 6443 (k8s API), or the talos provider times out from CI. CI auth is Tailscale workload identity federation (`tailscale/github-action@v4.4.0`, secrets `TS_OAUTH_CLIENT_ID` + `TS_AUDIENCE`, no OAuth secret) — same GitHub OIDC token as Azure.
 - **B4:** `qemu-guest-agent`; add `iscsi-tools` + `util-linux-tools` if Longhorn is wanted.
 - **B5:** add required reviewers to the environment.
 - **C1–C3:** verify with `talosctl health` and `kubectl get nodes`; after Argo, the UI should be reachable with the repo connected.
@@ -92,7 +92,7 @@ Details: journal entries are `journal/YYYY-MM-DD-<slug>.md` (raw, append-only), 
 - **Not done:** no infrastructure exists yet, and nothing has been planned or applied against Proxmox.
 - **Open:** blog hosting platform, CNI, Longhorn, and whether to open a PR so `main` gets the plan and skills.
 
-**Next:** user runs B1–B5 at their own pace; Claude does A5 (runbook).
+**Next:** user works through B1–B5 using [terraform/BOOTSTRAP.md](terraform/BOOTSTRAP.md), then C1–C3 together.
 
 ### Skills (`.claude/skills/<name>/SKILL.md`)
 
@@ -118,7 +118,7 @@ terragrunt apply
 
 `lxc-containers`, `vms`, and `talos-cluster` have no dependency on each other. `argocd-bootstrap` depends on `talos-cluster` (a `dependency` block reads its `kubernetes_client_configuration` output), so it can only be planned once the cluster exists — its mocks cover `init`/`validate` only. To run every stack in the environment together: `cd terraform/resources && terragrunt run-all plan|apply`.
 
-Requires `PROXMOX_VE_ENDPOINT`, `PROXMOX_VE_API_TOKEN`, `PROXMOX_VE_SSH_USERNAME`, `PROXMOX_VE_SSH_PRIVATE_KEY` (Proxmox provider) and `az login` locally / GitHub OIDC in CI (Azure Blob state backend, `use_azuread_auth`) — never stored in this repo. The `.github/workflows/terraform.yaml` workflow runs the same commands on demand from the Actions tab, tunneling a hosted runner into the homelab's tailnet via `tailscale/github-action` since Proxmox isn't reachable from the public internet. All stacks can be applied via the workflow. `talos-cluster`'s sensitive `kubeconfig`/`talosconfig` outputs persist in Azure state, so after a CI apply fetch them locally with `terragrunt output -raw kubeconfig` / `talosconfig`.
+Requires `PROXMOX_VE_ENDPOINT`, `PROXMOX_VE_API_TOKEN`, `PROXMOX_VE_INSECURE` (Proxmox provider; no SSH — everything goes through the API) and `az login` locally / GitHub OIDC in CI (Azure Blob state backend, `use_azuread_auth`) — never stored in this repo. The `.github/workflows/terraform.yaml` workflow runs the same commands on demand from the Actions tab, tunneling a hosted runner into the homelab's tailnet via `tailscale/github-action` since Proxmox isn't reachable from the public internet. All stacks can be applied via the workflow. `talos-cluster`'s sensitive `kubeconfig`/`talosconfig` outputs persist in Azure state, so after a CI apply fetch them locally with `terragrunt output -raw kubeconfig` / `talosconfig`.
 
 ### Helm (`helm/`)
 
@@ -128,7 +128,7 @@ No install/release automation exists yet — charts are applied manually with `h
 
 ### Terraform / Terragrunt layering
 
-- `terraform/modules/` — reusable, provider-level modules with no Terragrunt or environment awareness: `proxmox-lxc`, `proxmox-vm` (template clone, for non-cluster hosts), `proxmox-talos-vm` (imports a Talos disk image directly as the boot disk — no template clone; static IP still comes from Proxmox's cloud-init-style `initialization` block, which Talos's nocloud platform variant reads), and `talos-cluster` (composes `proxmox-talos-vm` for the nodes, then uses the `siderolabs/talos` provider to generate/apply machine config, bootstrap, and fetch a kubeconfig). `bpg/proxmox` is pinned to `~> 0.95` everywhere — older versions have a known disk-resize bug against newer Proxmox.
+- `terraform/modules/` — reusable, provider-level modules with no Terragrunt or environment awareness: `proxmox-lxc`, `proxmox-vm` (template clone, for non-cluster hosts), `proxmox-talos-vm` (downloads a Talos qcow2 into the datastore's `import` content type and creates the boot disk with `import_from` — API-only, no template clone, no SSH; static IP still comes from Proxmox's cloud-init-style `initialization` block, which Talos's nocloud platform variant reads), and `talos-cluster` (composes `proxmox-talos-vm` for the nodes, then uses the `siderolabs/talos` provider to generate/apply machine config, bootstrap, and fetch a kubeconfig). `bpg/proxmox` is pinned to `~> 0.95` everywhere — older versions have a known disk-resize bug against newer Proxmox.
 - `terraform/config/<env>.yaml` — the only place environment-specific values live, including the Terraform state backend's own location (`deployment_storage_*` keys) alongside stack inputs. Adding a second environment is a new YAML file here, not a directory restructure.
 - `terraform/resources/terragrunt.hcl` (root) — wires up the Azure Blob `remote_state` block and generates the `bpg/proxmox` provider config once; every stack underneath inherits both via `include "root" { path = find_in_parent_folders() }`. Individual stacks never declare the Proxmox provider or backend themselves. Exceptions: `talos-cluster` generates its own `siderolabs/talos` provider locally, since no other stack needs it; `argocd-bootstrap` generates its own `hashicorp/helm` provider (credentials fed from the talos-cluster dependency as module variables) and disables the inherited Proxmox provider by redeclaring `generate "provider_proxmox"` with `disable = true`.
 - `terraform/resources/<stack>/terragrunt.hcl` — one flat folder per component (no per-environment nesting). Each reads its config via `yamldecode(file("${get_terragrunt_dir()}/${path_relative_from_include()}/../config/${local.environment}.yaml"))` and points `terraform.source` at a module. Cross-stack references (when needed) use `dependency` blocks, not the plain `dependencies` block — that gives access to `dependency.<name>.outputs.*`, not just apply ordering.

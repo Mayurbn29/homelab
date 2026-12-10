@@ -14,7 +14,7 @@ variable "talos_version" {
 }
 
 variable "image_datastore_id" {
-  description = "Proxmox datastore to store the downloaded Talos image on."
+  description = "Proxmox datastore to store the downloaded Talos image on. Must have the `Import` content type enabled (off by default)."
   type        = string
   default     = "local"
 }
