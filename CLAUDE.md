@@ -10,7 +10,7 @@ Personal homelab infrastructure-as-code and configuration for a single Proxmox h
 
 **Keep this section current.** The tables below are the single source of truth for status. When a step is completed, a decision is made, or a skill is added, update them in the same change. This is the hand-off point between sessions.
 
-**Docs habit:** any change to configuration or infrastructure (Terraform, Talos config, workflow, charts, values) updates the matching page under `docs/` in the same commit, once the docs site exists (Docs track, D1). Docs describe how things are *now*; history belongs in the journal/blog.
+**Docs habit:** any change to configuration or infrastructure (Terraform, Talos config, workflow, charts, values) updates the matching page under `docs/` in the same commit, once the docs site exists (Docs track, D1). Use `/docs <component>` for that; `/docs check` finds pages that have drifted. Docs describe how things are *now*; history belongs in the journal/blog.
 
 **Journal habit:** when the user signals the end of a working session ("done for today", "wrapping up", "that's it"), or right after a Phase step is completed or a notable error is fixed, offer to run `/journal` before moving on. Context is lost when the session ends, so the entry must be written before that.
 
@@ -99,7 +99,7 @@ A reference site for the whole setup: how everything is configured and how to op
 | D1 | Scaffold `docs/` + `mkdocs.yml` with the nav below; local preview works | Claude | ⬜ |
 | D2 | Move long-form docs into the site (`terraform/README.md`, `terraform/BOOTSTRAP.md`, `helm/` READMEs); READMEs shrink to short pointers so there's one copy | Claude | ⬜ |
 | D3 | Workflow: build on PRs, deploy to GitHub Pages on push to `main` (repo is public, Pages is free) | Claude | ⬜ |
-| D4 | Ongoing: every Phase 1/2 step documents its config (docs habit above); Phase 2 pulls helm-docs chart READMEs into the site | both | ⬜ |
+| D4 | Ongoing: every Phase 1/2 step documents its config (docs habit above) using `/docs`; Phase 2 pulls helm-docs chart READMEs into the site | both | ⬜ |
 
 **Build tool (D0):** Material for MkDocs reaches **end of life on 2027-05-05** (its README, checked 2026-12-12; critical/security fixes only until then), and MkDocs itself hasn't released since 1.6.1 (2024-08). The Material team's successor, **Zensical**, reads an existing `mkdocs.yml` but is early (v0.1.6). Either way the content is plain Markdown + `mkdocs.yml`, so switching later is cheap. Recommendation: Zensical from the start, staying within features both support; fall back to Material if Zensical lacks something.
 
@@ -127,6 +127,7 @@ Skills don't run on their own: the user invokes them (`/journal`), or Claude inv
 
 - `/journal`: *available.* Writes the session's journal entry and updates `SERIES.md`; does not commit.
 - `/new-chart <app>`: *written, usable from Phase 2.* Refuses to run until `helm/charts/library/common` exists; reads the library's real values interface (and `apps/homepage` as the reference consumer) rather than hardcoding one. Researches the app (upstream docs, image, ports, config path, UID/GID, kubesearch), scaffolds `helm/charts/apps/<app>` on `common` with `values.yaml` + `values.schema.json`, runs `helm lint`/`helm template`/`ct`, generates README via helm-docs. Ends by telling the user what to enter in the Argo UI (repo, path, values file, namespace); it does not create the Argo app.
+- `/docs <component | check>`: *written, usable once D1 is done.* Writes or updates docs pages from the actual repo (never from memory), using a component → source files → page map and a fixed page template. Marks manual (outside-repo) steps, keeps secrets out, updates `mkdocs.yml` nav, and build-checks with the D0 tool. `/docs check` lists pages that have drifted from the code since they were last touched. Doesn't commit.
 - `/blog-outline <post>`: *available.* Turns a post's journal entries into a bullet outline at `journal/outlines/<NN>-<slug>.md`, with links to the code at the post's git tag, a fact-check list, and a "dropped from the journal" list so nothing silently disappears.
 
 ## Commands

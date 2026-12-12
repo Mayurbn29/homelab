@@ -40,5 +40,6 @@ If it's missing, **stop**. Tell the user `/new-chart` is a Phase 2 step that com
      - Path: `helm/charts/apps/<app>`
      - Values file: `helm/values/<app>.yaml` (offer to create it with the user's homelab-specific overrides: ingress host, media mounts, storage class)
      - Destination namespace: suggest one
+   - If the docs site exists, write `docs/apps/<app>.md` and `docs/charts/<app>.md` following the `/docs` skill's conventions (template, no secrets, nav update, build check).
    - Remind the user to run `/journal` if this was a session worth blogging.
 6. **Don't commit.** Update the Phase 2 checklist in `CLAUDE.md` if the app is listed there.
