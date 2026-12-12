@@ -10,6 +10,8 @@ Personal homelab infrastructure-as-code and configuration for a single Proxmox h
 
 **Keep this section current.** The tables below are the single source of truth for status. When a step is completed, a decision is made, or a skill is added, update them in the same change. This is the hand-off point between sessions.
 
+**Docs habit:** any change to configuration or infrastructure (Terraform, Talos config, workflow, charts, values) updates the matching page under `docs/` in the same commit, once the docs site exists (Docs track, D1). Docs describe how things are *now*; history belongs in the journal/blog.
+
 **Journal habit:** when the user signals the end of a working session ("done for today", "wrapping up", "that's it"), or right after a Phase step is completed or a notable error is fixed, offer to run `/journal` before moving on. Context is lost when the session ends, so the entry must be written before that.
 
 ### The goal
@@ -27,6 +29,7 @@ Stand up a **Talos Kubernetes cluster** on the Proxmox host and move the self-ho
 | Charts | A `common` library chart plus one thin chart per app (Bitnami-style), modelled on `bjw-s-labs` |
 | Secrets in-cluster | External Secrets backed by Azure Key Vault |
 | Blog | Raw `journal/` entries → `SERIES.md` outline → git tag per post. The user writes the posts |
+| Docs | MkDocs-style site in `docs/` + `mkdocs.yml`, published to GitHub Pages; documents the whole setup and every configuration. Build tool still open (see Docs track) |
 
 Decision details:
 - **GitOps:** not Flux. No app-of-apps, no `ApplicationSet`, no hand-written `Application` YAML. UI-created apps reference `helm/charts/apps/<app>` and `helm/values/<app>.yaml` by path, so chart/values changes are still Git-driven; only the list of apps lives in the cluster.
@@ -86,11 +89,35 @@ Details: the library goes to `helm/charts/library/common`, app charts to `helm/c
 
 Details: journal entries are `journal/YYYY-MM-DD-<slug>.md` (raw, append-only), screenshots in `journal/assets/`, git tag `blog/NN-slug` per post. Claude captures entries, outlines and fact-checks; it doesn't ghost-write posts.
 
+### Docs, alongside both phases
+
+A reference site for the whole setup: how everything is configured and how to operate it. Different job from the blog: **docs = how it is now** (kept current with the code), **blog = how I got here** (written once, tagged), **journal = raw notes** (feeds the blog). Docs and blog posts link to each other.
+
+| Step | What | Who | Status |
+|---|---|---|---|
+| D0 | Choose the build tool (see below) | user | ⬜ open |
+| D1 | Scaffold `docs/` + `mkdocs.yml` with the nav below; local preview works | Claude | ⬜ |
+| D2 | Move long-form docs into the site (`terraform/README.md`, `terraform/BOOTSTRAP.md`, `helm/` READMEs); READMEs shrink to short pointers so there's one copy | Claude | ⬜ |
+| D3 | Workflow: build on PRs, deploy to GitHub Pages on push to `main` (repo is public, Pages is free) | Claude | ⬜ |
+| D4 | Ongoing: every Phase 1/2 step documents its config (docs habit above); Phase 2 pulls helm-docs chart READMEs into the site | both | ⬜ |
+
+**Build tool (D0):** Material for MkDocs reaches **end of life on 2027-05-05** (its README, checked 2026-12-12; critical/security fixes only until then), and MkDocs itself hasn't released since 1.6.1 (2024-08). The Material team's successor, **Zensical**, reads an existing `mkdocs.yml` but is early (v0.1.6). Either way the content is plain Markdown + `mkdocs.yml`, so switching later is cheap. Recommendation: Zensical from the start, staying within features both support; fall back to Material if Zensical lacks something.
+
+Planned nav:
+- **Home**: overview, architecture diagram, links to the blog series
+- **Getting started**: the bootstrap runbook (from `terraform/BOOTSTRAP.md`)
+- **Infrastructure**: Proxmox, Terraform/Terragrunt layout, Talos cluster, CI (GitHub Actions, Tailscale, OIDC)
+- **Platform**: Argo CD, storage, ingress, cert-manager, secrets
+- **Apps**: one page per app (chart, values, storage, access)
+- **Charts**: the `common` library and per-chart reference (helm-docs output)
+- **Operations**: upgrades (Talos, Kubernetes, Argo CD), backups/restore, troubleshooting
+- **Decisions**: why Talos, why Argo with UI-created apps, why Bitnami-style charts, why OIDC (from the decisions table)
+
 ### Where we are right now
 
 - **Done:** all of the planning, plus Step 0. Everything is committed on `phase-1/talos-cluster` and pushed to GitHub.
 - **Not done:** no infrastructure exists yet, and nothing has been planned or applied against Proxmox.
-- **Open:** blog hosting platform, CNI, Longhorn, and whether to open a PR so `main` gets the plan and skills.
+- **Open:** blog hosting platform, CNI, Longhorn, docs build tool (D0), and whether to open a PR so `main` gets the plan and skills.
 
 **Next:** user works through B1–B5 using [terraform/BOOTSTRAP.md](terraform/BOOTSTRAP.md), then C1–C3 together.
 
